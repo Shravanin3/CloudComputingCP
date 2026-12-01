@@ -1,6 +1,8 @@
 # Multi-stage Dockerfile for MSME FinTech Backend
 FROM node:20-alpine AS builder
 
+RUN apk add --no-cache openssl
+
 WORKDIR /app
 
 COPY package*.json ./
@@ -8,13 +10,17 @@ COPY tsconfig.json ./
 COPY prisma ./prisma/
 
 RUN npm ci
-RUN npx prisma generate
+RUN DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy" \
+    DIRECT_URL="postgresql://dummy:dummy@localhost:5432/dummy" \
+    npx prisma generate
 
 COPY src ./src
 RUN npm run build
 
 # Production Runner
 FROM node:20-alpine AS runner
+
+RUN apk add --no-cache openssl
 
 WORKDIR /app
 ENV NODE_ENV=production

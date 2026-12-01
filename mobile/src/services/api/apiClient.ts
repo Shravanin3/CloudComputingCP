@@ -7,18 +7,23 @@ import { triggerUnauthorized } from '../../utils/authEvents';
 const getBaseUrl = () => {
   const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
 
+  // If envUrl is explicitly set to a remote/non-localhost URL (e.g. Render, tunnel, LAN IP), use it across all platforms
+  if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
+    return envUrl;
+  }
+
   // Web browsers: access via current host or localhost:5000
   if (Platform.OS === 'web') {
     const webHost = typeof window !== 'undefined' && window.location ? window.location.hostname : 'localhost';
     return `http://${webHost}:5000/api/v1`;
   }
 
-  // If envUrl is explicitly configured with a tunnel or external IP, use it directly
-  if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
+  // If envUrl is explicitly set (e.g. localhost for USB adb reverse), use it directly
+  if (envUrl) {
     return envUrl;
   }
 
-  // Physical devices in Expo Go: extract Metro host IP if it is a valid LAN IPv4
+  // Auto-detect host IP from Metro bundler connection
   const hostUri =
     Constants.expoConfig?.hostUri ||
     (Constants as any).manifest2?.extra?.expoGo?.debuggerHost;
@@ -31,8 +36,7 @@ const getBaseUrl = () => {
     }
   }
 
-  // Active HTTPS Cloud Tunnel (verified live, bypasses Windows Firewall block)
-  return 'https://a7bf21c9fac2e7.lhr.life/api/v1';
+  return 'http://192.168.1.6:5000/api/v1';
 };
 
 export const API_BASE_URL = getBaseUrl();
@@ -40,7 +44,7 @@ console.log(`[API Base URL]: ${API_BASE_URL} (Platform: ${Platform.OS})`);
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 10000,
+  timeout: 60000, // 60s to accommodate cloud free-tier cold starts (e.g. Render)
 });
 
 apiClient.interceptors.request.use(async (config) => {
@@ -86,6 +90,11 @@ apiClient.interceptors.response.use(
           break;
         case 500:
           errorMessage = 'Internal server error. Please try again later.';
+          break;
+        case 502:
+        case 503:
+        case 504:
+          errorMessage = 'Server tunnel unreachable (502). Reconnecting to backend...';
           break;
         default:
           errorMessage = serverMessage || `Error ${status}: Something went wrong.`;
