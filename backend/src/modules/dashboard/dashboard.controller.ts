@@ -53,6 +53,7 @@ export class DashboardController {
           where: {
             tenantId,
             stockQuantity: { lte: 5 },
+            product: { isActive: true },
           },
         });
 

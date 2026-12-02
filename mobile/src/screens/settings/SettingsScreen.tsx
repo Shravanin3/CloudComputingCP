@@ -1,14 +1,36 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Alert, TouchableOpacity, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Alert, TouchableOpacity, Platform, Image } from 'react-native';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { AppCard } from '../../components/common/AppCard';
 import { AppButton } from '../../components/common/AppButton';
 import { useAuth } from '../../navigation/AuthContext';
 import { ROUTES } from '../../constants/routes';
 import { colors } from '../../constants/colors';
+import {
+  buildQrCodeUrl,
+  buildUpiIntentString,
+  hasConfiguredGeneratedQr,
+  maskAccountNumber,
+  resolveTenantUpiVpa,
+} from '../../utils/upiQr';
 
 export const SettingsScreen = ({ navigation }: any) => {
   const { user, tenant, logout } = useAuth();
+
+  const isUploadedMode = tenant?.paymentQrMode === 'UPLOADED' && Boolean(tenant?.qrImageUrl);
+  const hasGenerated = hasConfiguredGeneratedQr(tenant);
+  const activeVpa = resolveTenantUpiVpa(tenant);
+  const previewQrUri = isUploadedMode
+    ? tenant?.qrImageUrl || ''
+    : hasGenerated
+    ? buildQrCodeUrl(
+        buildUpiIntentString({
+          vpa: activeVpa,
+          payeeName: tenant?.upiPayeeName || tenant?.shopName || 'Merchant',
+        }),
+        140
+      )
+    : '';
 
   const handleLogout = async () => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -60,6 +82,93 @@ export const SettingsScreen = ({ navigation }: any) => {
               <Text style={styles.gstinValue}>{tenant.gstinNumber}</Text>
             </View>
           ) : null}
+        </AppCard>
+
+        {/* Shop Payment QR & Banking Card */}
+        <AppCard style={styles.sectionCard}>
+          <View style={styles.qrHeaderRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sectionHeading}>Shop Payment QR & UPI</Text>
+              <Text style={styles.qrSubText}>
+                {isUploadedMode
+                  ? 'Active Mode: Custom Uploaded QR Image'
+                  : hasGenerated
+                  ? 'Active Mode: Generated from UPI / Bank'
+                  : 'Not configured yet — using default placeholder'}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.techBadge,
+                {
+                  backgroundColor:
+                    isUploadedMode || hasGenerated ? colors.successBg : colors.warningBg,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.techBadgeText,
+                  {
+                    color:
+                      isUploadedMode || hasGenerated ? colors.success : colors.warning,
+                  },
+                ]}
+              >
+                {isUploadedMode ? 'Custom QR' : hasGenerated ? 'UPI Active' : 'Setup Needed'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.qrSummaryRow}>
+            {previewQrUri ? (
+              <View style={styles.qrThumbFrame}>
+                <Image
+                  source={{ uri: previewQrUri }}
+                  style={styles.qrThumbImage}
+                  resizeMode="contain"
+                />
+              </View>
+            ) : (
+              <View style={[styles.qrThumbFrame, { backgroundColor: colors.surfaceSubtle }]}>
+                <Text style={{ fontSize: 24 }}>📱</Text>
+              </View>
+            )}
+
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              {tenant?.upiId ? (
+                <Text style={styles.qrDetailLine}>UPI ID: {tenant.upiId}</Text>
+              ) : null}
+              {tenant?.bankAccountNumber ? (
+                <Text style={styles.qrDetailLine}>
+                  Bank: {tenant.bankName || 'Account'}{' '}
+                  {maskAccountNumber(tenant.bankAccountNumber)}
+                  {tenant.bankIfscCode ? ` (${tenant.bankIfscCode})` : ''}
+                </Text>
+              ) : null}
+              {isUploadedMode ? (
+                <Text style={styles.qrDetailLine}>Custom QR image saved for POS checkout</Text>
+              ) : null}
+              {!isUploadedMode && !hasGenerated ? (
+                <Text style={styles.qrDetailMuted}>
+                  Upload your own QR image or add your UPI ID / bank details so customer payments go
+                  straight to your account.
+                </Text>
+              ) : null}
+            </View>
+          </View>
+
+          <AppButton
+            title={
+              isUploadedMode || hasGenerated
+                ? '✏️ Edit / Switch Payment QR'
+                : '➕ Add Shop QR or UPI / Bank'
+            }
+            variant="outline"
+            size="sm"
+            onPress={() => navigation.navigate(ROUTES.PAYMENT_QR_SETTINGS)}
+            style={{ marginTop: 12 }}
+          />
         </AppCard>
 
         {/* Database & Cloud Architecture Card */}
@@ -276,5 +385,46 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.textMuted,
     marginTop: 2,
+  },
+  qrHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 10,
+  },
+  qrSubText: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: -8,
+  },
+  qrSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  qrThumbFrame: {
+    width: 68,
+    height: 68,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  qrThumbImage: {
+    width: 62,
+    height: 62,
+  },
+  qrDetailLine: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    marginBottom: 3,
+  },
+  qrDetailMuted: {
+    fontSize: 12,
+    color: colors.textMuted,
+    lineHeight: 17,
   },
 });

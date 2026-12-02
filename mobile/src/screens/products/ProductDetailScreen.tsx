@@ -49,8 +49,10 @@ export const ProductDetailScreen = ({ route, navigation }: any) => {
   const profitMargin = sellingPrice > 0 ? sellingPrice - costPrice : 0;
   const marginPercentage =
     sellingPrice > 0 ? Math.round((profitMargin / sellingPrice) * 100) : 0;
-  const stock = Number(product.stock ?? product.initialStock ?? 0);
-  const isLowStock = stock <= 10;
+  const stock = Number(
+    product.inventory?.stockQuantity ?? product.stock ?? product.initialStock ?? 0
+  );
+  const isLowStock = stock <= 5;
 
   const handleDelete = () => {
     Alert.alert(

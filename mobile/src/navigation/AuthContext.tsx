@@ -1,4 +1,4 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
 import { User, Tenant } from '../types/auth';
 import { secureStorage } from '../utils/secureStorage';
 import { getCurrentUser } from '../services/auth/authService';
@@ -19,6 +19,8 @@ export interface AuthContextType {
   isInitializing: boolean;
   login: (token: string, user: User, tenant?: Tenant) => Promise<void>;
   logout: () => Promise<void>;
+  updateTenant: (tenant: Tenant) => void;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -77,6 +79,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
+  const updateTenant = useCallback((tenant: Tenant) => {
+    setAuthState(prev => ({
+      ...prev,
+      tenant,
+    }));
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    const res = await getCurrentUser();
+    setAuthState(prev => ({
+      ...prev,
+      user: res.user,
+      tenant: res.tenant,
+    }));
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -87,6 +105,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isInitializing: authState.isInitializing,
         login,
         logout,
+        updateTenant,
+        refreshProfile,
       }}
     >
       {children}

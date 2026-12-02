@@ -1,7 +1,13 @@
 import { apiClient } from '../api/apiClient';
 import { ENDPOINTS } from '../api/endpoints';
-import { User, Tenant, LoginResponse, MeResponse } from '../../types/auth';
+import {
+  Tenant,
+  LoginResponse,
+  MeResponse,
+  UpdatePaymentQrPayload,
+} from '../../types/auth';
 import { USE_MOCK_DATA, delay } from '../dataSource/config';
+import { GlobalStore } from '../../mock/store';
 
 export const loginApi = async (email: string, password: string): Promise<LoginResponse> => {
   if (USE_MOCK_DATA) {
@@ -12,12 +18,9 @@ export const loginApi = async (email: string, password: string): Promise<LoginRe
         id: 'mock-user-1',
         name: 'Mock User',
         email: email,
-        role: 'admin',
+        role: 'Owner',
       },
-      tenant: {
-        id: 'mock-tenant-1',
-        shopName: 'Mock MSME Retailer',
-      },
+      tenant: { ...GlobalStore.tenant },
     };
   }
 
@@ -50,15 +53,25 @@ export const getCurrentUser = async (): Promise<MeResponse> => {
         id: 'mock-user-1',
         name: 'Mock User',
         email: 'mock@example.com',
-        role: 'admin',
+        role: 'Owner',
       },
-      tenant: {
-        id: 'mock-tenant-1',
-        shopName: 'Mock MSME Retailer',
-      },
+      tenant: { ...GlobalStore.tenant },
     };
   }
 
   const res = await apiClient.get(ENDPOINTS.AUTH.ME);
   return res.data?.data || res.data;
+};
+
+export const updatePaymentQrApi = async (
+  payload: UpdatePaymentQrPayload
+): Promise<Tenant> => {
+  if (USE_MOCK_DATA) {
+    await delay(300);
+    return GlobalStore.updateTenantPaymentQr(payload);
+  }
+
+  const res = await apiClient.put(ENDPOINTS.AUTH.PAYMENT_QR, payload);
+  const data = res.data?.data || res.data;
+  return data.tenant || data;
 };

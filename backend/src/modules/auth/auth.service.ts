@@ -2,7 +2,8 @@ import * as bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../../config/database';
 import { ENV } from '../../config/env';
-import { RegisterInput, LoginInput } from './auth.validation';
+import { RegisterInput, LoginInput, UpdatePaymentQrInput } from './auth.validation';
+import { AzureStorageService } from '../../config/azureStorage';
 import { UserRole } from '@prisma/client';
 
 export class AuthService {
@@ -70,13 +71,7 @@ export class AuthService {
         email: result.user.email,
         role: result.user.role,
       },
-      tenant: {
-        id: result.tenant.id,
-        shopName: result.tenant.shopName,
-        gstinNumber: result.tenant.gstinNumber,
-        address: result.tenant.address,
-        subscriptionTier: result.tenant.subscriptionTier,
-      },
+      tenant: this.serializeTenant(result.tenant),
     };
   }
 
@@ -112,13 +107,7 @@ export class AuthService {
         email: user.email,
         role: user.role,
       },
-      tenant: {
-        id: user.tenant.id,
-        shopName: user.tenant.shopName,
-        gstinNumber: user.tenant.gstinNumber,
-        address: user.tenant.address,
-        subscriptionTier: user.tenant.subscriptionTier,
-      },
+      tenant: this.serializeTenant(user.tenant),
     };
   }
 
@@ -145,13 +134,123 @@ export class AuthService {
         role: user.role,
         createdAt: user.createdAt,
       },
-      tenant: {
-        id: user.tenant.id,
-        shopName: user.tenant.shopName,
-        gstinNumber: user.tenant.gstinNumber,
-        address: user.tenant.address,
-        subscriptionTier: user.tenant.subscriptionTier,
+      tenant: this.serializeTenant(user.tenant),
+    };
+  }
+
+  /**
+   * Updates the shop's (Tenant) payment QR configuration:
+   * supports either generating a QR from UPI/bank details or uploading a custom QR image.
+   */
+  static async updatePaymentQr(tenantId: string, input: UpdatePaymentQrInput) {
+    const existingTenant = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+    });
+
+    if (!existingTenant) {
+      const error: any = new Error('Shop tenant not found');
+      error.status = 404;
+      throw error;
+    }
+
+    const nextUpiId = input.upiId !== undefined ? input.upiId : existingTenant.upiId;
+    const nextPayeeName =
+      input.upiPayeeName !== undefined ? input.upiPayeeName : existingTenant.upiPayeeName;
+    const nextBankAccount =
+      input.bankAccountNumber !== undefined
+        ? input.bankAccountNumber
+        : existingTenant.bankAccountNumber;
+    const nextBankIfsc =
+      input.bankIfscCode !== undefined ? input.bankIfscCode : existingTenant.bankIfscCode;
+    const nextBankName = input.bankName !== undefined ? input.bankName : existingTenant.bankName;
+
+    let nextQrImageUrl = existingTenant.qrImageUrl;
+
+    if (input.removeQrImage) {
+      nextQrImageUrl = null;
+    } else if (input.qrImageBase64) {
+      const match = input.qrImageBase64.match(
+        /^data:(image\/(png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/
+      );
+      if (!match) {
+        const error: any = new Error('Invalid base64 QR image payload');
+        error.status = 400;
+        throw error;
+      }
+
+      const contentType = match[1];
+      const ext = match[2] === 'jpeg' ? 'jpg' : match[2];
+      const buffer = Buffer.from(match[3], 'base64');
+
+      const MAX_BYTES = 2 * 1024 * 1024;
+      if (buffer.length > MAX_BYTES) {
+        const error: any = new Error('QR image must be 2 MB or smaller');
+        error.status = 400;
+        throw error;
+      }
+
+      const blobName = `tenants/${tenantId}/payment-qr-${Date.now()}.${ext}`;
+      nextQrImageUrl = await AzureStorageService.uploadPaymentQrImage(blobName, buffer, contentType);
+    } else if (input.qrImageUrl !== undefined) {
+      nextQrImageUrl = input.qrImageUrl;
+    }
+
+    if ((nextBankAccount && !nextBankIfsc) || (!nextBankAccount && nextBankIfsc)) {
+      const error: any = new Error(
+        'Both Bank Account Number and IFSC Code are required when adding bank details'
+      );
+      error.status = 400;
+      throw error;
+    }
+
+    if (input.paymentQrMode === 'GENERATED') {
+      const hasUpi = Boolean(nextUpiId);
+      const hasBank = Boolean(nextBankAccount && nextBankIfsc);
+      if (!hasUpi && !hasBank) {
+        const error: any = new Error(
+          'Enter a valid UPI ID or complete Bank Account & IFSC details to generate a QR code'
+        );
+        error.status = 400;
+        throw error;
+      }
+    } else if (input.paymentQrMode === 'UPLOADED' && !nextQrImageUrl) {
+      const error: any = new Error('Please upload or provide a QR code image for Uploaded QR mode');
+      error.status = 400;
+      throw error;
+    }
+
+    const updatedTenant = await prisma.tenant.update({
+      where: { id: tenantId },
+      data: {
+        paymentQrMode: input.paymentQrMode,
+        upiId: nextUpiId,
+        upiPayeeName: nextPayeeName,
+        bankAccountNumber: nextBankAccount,
+        bankIfscCode: nextBankIfsc,
+        bankName: nextBankName,
+        qrImageUrl: nextQrImageUrl,
       },
+    });
+
+    return {
+      tenant: this.serializeTenant(updatedTenant),
+    };
+  }
+
+  private static serializeTenant(tenant: any) {
+    return {
+      id: tenant.id,
+      shopName: tenant.shopName,
+      gstinNumber: tenant.gstinNumber,
+      address: tenant.address,
+      subscriptionTier: tenant.subscriptionTier,
+      paymentQrMode: tenant.paymentQrMode ?? 'GENERATED',
+      upiId: tenant.upiId ?? null,
+      upiPayeeName: tenant.upiPayeeName ?? null,
+      bankAccountNumber: tenant.bankAccountNumber ?? null,
+      bankIfscCode: tenant.bankIfscCode ?? null,
+      bankName: tenant.bankName ?? null,
+      qrImageUrl: tenant.qrImageUrl ?? null,
     };
   }
 

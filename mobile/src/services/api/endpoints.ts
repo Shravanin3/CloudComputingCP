@@ -3,6 +3,7 @@ export const ENDPOINTS = {
     LOGIN: '/auth/login',
     REGISTER: '/auth/register',
     ME: '/auth/me',
+    PAYMENT_QR: '/auth/payment-qr',
   },
   PRODUCTS: {
     BASE: '/products',

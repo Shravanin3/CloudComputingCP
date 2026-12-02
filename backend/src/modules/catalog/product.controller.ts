@@ -196,6 +196,10 @@ export class ProductController {
         return tx.product.update({
           where: { id },
           data: prismaData,
+          include: {
+            category: { select: { id: true, name: true } },
+            inventory: { select: { stockQuantity: true, lastRestockedDate: true } },
+          },
         });
       });
 

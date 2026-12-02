@@ -1,4 +1,10 @@
 import { GlobalStore } from '../mock/store';
+import {
+  buildUpiIntentString,
+  isValidIfsc,
+  isValidUpiId,
+  resolveTenantUpiVpa,
+} from '../utils/upiQr';
 
 async function runMockIntegrationTests() {
   console.log('===============================================================');
@@ -237,6 +243,47 @@ async function runMockIntegrationTests() {
       stockErrorThrown = true;
     }
     assert(stockErrorThrown, 'Attempting to sell more than available stock is rejected with error');
+
+    // -----------------------------------------------------------------
+    // TEST 13: Tenant Payment QR Setup (Generated UPI/Bank & Uploaded Image)
+    // -----------------------------------------------------------------
+    console.log('\n--- Test 13: Tenant Payment QR Configuration ---');
+    assert(isValidUpiId('ganeshkirana@okicici'), 'Valid UPI ID passes validation');
+    assert(!isValidUpiId('invalid-upi'), 'Invalid UPI ID fails validation');
+    assert(isValidIfsc('HDFC0001234'), 'Valid IFSC passes validation');
+    assert(!isValidIfsc('HDFC1234'), 'Invalid IFSC fails validation');
+
+    const updatedGen = GlobalStore.updateTenantPaymentQr({
+      paymentQrMode: 'GENERATED',
+      upiId: 'shreeganesh@ybl',
+      upiPayeeName: 'Shree Ganesh Kirana',
+      bankName: 'HDFC Bank',
+      bankAccountNumber: '123456789012',
+      bankIfscCode: 'HDFC0001234',
+    });
+    assert(updatedGen.paymentQrMode === 'GENERATED', 'Tenant mode set to GENERATED');
+    assert(resolveTenantUpiVpa(updatedGen) === 'shreeganesh@ybl', 'VPA resolves to saved UPI ID');
+
+    const intent = buildUpiIntentString({
+      vpa: resolveTenantUpiVpa(updatedGen),
+      payeeName: updatedGen.upiPayeeName || updatedGen.shopName,
+      amount: 250,
+    });
+    assert(intent.includes('pa=shreeganesh%40ybl') && intent.includes('am=250.00'), 'UPI intent embeds VPA and bill amount');
+
+    const bankFallback = resolveTenantUpiVpa({
+      ...updatedGen,
+      upiId: null,
+    });
+    assert(bankFallback === '123456789012@HDFC0001234.ifsc.npci', 'Bank Account + IFSC resolves to NPCI VPA when UPI ID omitted');
+
+    const updatedUpload = GlobalStore.updateTenantPaymentQr({
+      paymentQrMode: 'UPLOADED',
+      qrImageBase64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    });
+    assert(updatedUpload.paymentQrMode === 'UPLOADED', 'Tenant mode switches to UPLOADED');
+    assert(Boolean(updatedUpload.qrImageUrl?.startsWith('data:image/png;base64,')), 'Uploaded QR image persisted on tenant');
+    assert(updatedUpload.upiId === 'shreeganesh@ybl', 'Existing UPI ID preserved when switching to UPLOADED mode');
 
   } catch (err) {
     console.error('[UNHANDLED TEST ERROR]:', err);

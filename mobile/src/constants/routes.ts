@@ -10,4 +10,5 @@ export const ROUTES = {
   ADD_SUPPLIER: 'AddSupplier', EDIT_SUPPLIER: 'EditSupplier',
   EXPENSES: 'Expenses', ADD_EXPENSE: 'AddExpense',
   REPORTS: 'Reports', SETTINGS: 'Settings',
+  PAYMENT_QR_SETTINGS: 'PaymentQrSettings',
 };

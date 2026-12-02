@@ -14,6 +14,7 @@ import { SupplierDetailScreen } from '../screens/suppliers/SupplierDetailScreen'
 import { ExpensesScreen } from '../screens/expenses/ExpensesScreen';
 import { ReportsScreen } from '../screens/reports/ReportsScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
+import { PaymentQrSettingsScreen } from '../screens/settings/PaymentQrSettingsScreen';
 import { AddProductScreen } from '../screens/products/AddProductScreen';
 import { EditProductScreen } from '../screens/products/EditProductScreen';
 import { AddCustomerScreen } from '../screens/customers/AddCustomerScreen';
@@ -110,6 +111,11 @@ export const AppNavigator = () => (
       name={ROUTES.SETTINGS}
       component={SettingsScreen}
       options={{ title: '⚙️ Store Settings & Cloud' }}
+    />
+    <Stack.Screen
+      name={ROUTES.PAYMENT_QR_SETTINGS}
+      component={PaymentQrSettingsScreen}
+      options={{ title: '📱 Shop Payment QR Setup' }}
     />
 
     {/* Form Screens */}

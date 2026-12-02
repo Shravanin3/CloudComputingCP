@@ -6,6 +6,7 @@ import { Expense, CreateExpenseRequest } from '../types/expense';
 import { Inventory, RestockRequest } from '../types/inventory';
 import { Category } from '../services/categories/categoryService';
 import { DashboardSummary } from '../types/dashboard';
+import { Tenant, UpdatePaymentQrPayload } from '../types/auth';
 
 // ---------------------------------------------------------------------
 // INITIAL MOCK DATASETS (Realistic Indian MSME Kirana Retail Store)
@@ -241,6 +242,17 @@ const INITIAL_EXPENSES: Expense[] = [
 // ---------------------------------------------------------------------
 
 export const GlobalStore = {
+  tenant: {
+    id: 'mock-tenant-1',
+    shopName: 'Mock MSME Retailer',
+    paymentQrMode: 'GENERATED',
+    upiId: 'mockretailer@upi',
+    upiPayeeName: 'Mock MSME Retailer',
+    bankAccountNumber: null,
+    bankIfscCode: null,
+    bankName: null,
+    qrImageUrl: null,
+  } as Tenant,
   categories: [...INITIAL_CATEGORIES],
   products: [...INITIAL_PRODUCTS],
   customers: [...INITIAL_CUSTOMERS],
@@ -251,10 +263,42 @@ export const GlobalStore = {
     productId: p.id,
     stockQuantity: p.stock ?? 0,
     stock: p.stock ?? 0,
-    lowStockThreshold: 10,
+    lowStockThreshold: 5,
     lastRestockedDate: new Date().toISOString(),
     product: p,
   })),
+
+  // -------------------------------------------------------------------
+  // TENANT PAYMENT QR SETTINGS (Mock Persistence)
+  // -------------------------------------------------------------------
+  updateTenantPaymentQr(payload: UpdatePaymentQrPayload): Tenant {
+    let nextQrImageUrl = this.tenant.qrImageUrl ?? null;
+    if (payload.removeQrImage) {
+      nextQrImageUrl = null;
+    } else if (payload.qrImageBase64) {
+      nextQrImageUrl = payload.qrImageBase64;
+    } else if (payload.qrImageUrl !== undefined) {
+      nextQrImageUrl = payload.qrImageUrl;
+    }
+
+    this.tenant = {
+      ...this.tenant,
+      paymentQrMode: payload.paymentQrMode,
+      upiId: payload.upiId !== undefined ? payload.upiId : this.tenant.upiId,
+      upiPayeeName:
+        payload.upiPayeeName !== undefined ? payload.upiPayeeName : this.tenant.upiPayeeName,
+      bankAccountNumber:
+        payload.bankAccountNumber !== undefined
+          ? payload.bankAccountNumber
+          : this.tenant.bankAccountNumber,
+      bankIfscCode:
+        payload.bankIfscCode !== undefined ? payload.bankIfscCode : this.tenant.bankIfscCode,
+      bankName: payload.bankName !== undefined ? payload.bankName : this.tenant.bankName,
+      qrImageUrl: nextQrImageUrl,
+    };
+
+    return { ...this.tenant };
+  },
 
   // -------------------------------------------------------------------
   // PRODUCT & CATEGORY OPERATIONS
@@ -388,7 +432,7 @@ export const GlobalStore = {
         productId: p.id,
         stockQuantity: p.stock ?? 0,
         stock: p.stock ?? 0,
-        lowStockThreshold: 10,
+        lowStockThreshold: 5,
         lastRestockedDate: p.inventory?.lastRestockedDate || new Date().toISOString(),
         product: p,
       }));
@@ -590,7 +634,7 @@ export const GlobalStore = {
   // -------------------------------------------------------------------
   getDashboardSummary(): DashboardSummary {
     const activeProds = this.products.filter((p) => p.isActive !== false);
-    const lowStockCount = activeProds.filter((p) => (p.stock ?? 0) <= 10).length;
+    const lowStockCount = activeProds.filter((p) => (p.stock ?? 0) <= 5).length;
 
     let totalSales = 0;
     let cashCollected = 0;

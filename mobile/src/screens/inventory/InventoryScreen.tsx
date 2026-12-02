@@ -19,6 +19,8 @@ import { getInventory, restockInventory } from '../../services/inventory/invento
 import { Inventory } from '../../types/inventory';
 import { colors } from '../../constants/colors';
 
+const LOW_STOCK_THRESHOLD = 5;
+
 export const InventoryScreen = () => {
   const [inventory, setInventory] = useState<Inventory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,13 +85,13 @@ export const InventoryScreen = () => {
     const matchesSearch = name.includes(q) || sku.includes(q);
 
     const stock = item.stockQuantity ?? item.stock ?? 0;
-    const matchesLowStock = filterLowStock ? stock <= 10 : true;
+    const matchesLowStock = filterLowStock ? stock <= LOW_STOCK_THRESHOLD : true;
 
     return matchesSearch && matchesLowStock;
   });
 
   const lowStockTotal = inventory.filter(
-    (i) => (i.stockQuantity ?? i.stock ?? 0) <= 10
+    (i) => (i.stockQuantity ?? i.stock ?? 0) <= LOW_STOCK_THRESHOLD
   ).length;
 
   return (
@@ -159,7 +161,7 @@ export const InventoryScreen = () => {
           contentContainerStyle={{ paddingBottom: 30 }}
           renderItem={({ item }) => {
             const stock = item.stockQuantity ?? item.stock ?? 0;
-            const isLow = stock <= 10;
+            const isLow = stock <= LOW_STOCK_THRESHOLD;
             const isRestocking = restockItemId === item.productId;
 
             return (

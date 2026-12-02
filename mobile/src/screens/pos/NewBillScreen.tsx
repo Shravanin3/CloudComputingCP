@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -23,6 +23,12 @@ import { Customer } from '../../types/customer';
 import { ROUTES } from '../../constants/routes';
 import { colors } from '../../constants/colors';
 import { useAuth } from '../../navigation/AuthContext';
+import {
+  buildQrCodeUrl,
+  buildUpiIntentString,
+  hasConfiguredGeneratedQr,
+  resolveTenantUpiVpa,
+} from '../../utils/upiQr';
 
 export const NewBillScreen = () => {
   const navigation = useNavigation<any>();
@@ -42,14 +48,19 @@ export const NewBillScreen = () => {
   const [cashReceived, setCashReceived] = useState<string>('');
 
   // UPI Mode State
-  const defaultUpi = useMemo(() => {
-    const raw = tenant?.shopName ? tenant.shopName.toLowerCase().replace(/[^a-z0-9]/g, '') : 'kirana';
-    return `${raw || 'store'}@upi`;
-  }, [tenant]);
+  const defaultUpi = useMemo(() => resolveTenantUpiVpa(tenant), [tenant]);
   const [shopUpiId, setShopUpiId] = useState<string>(defaultUpi);
   const [isEditingShopUpi, setIsEditingShopUpi] = useState(false);
+  const [useUploadedQr, setUseUploadedQr] = useState<boolean>(
+    tenant?.paymentQrMode === 'UPLOADED' && Boolean(tenant?.qrImageUrl)
+  );
   const [customerUpiId, setCustomerUpiId] = useState<string>('');
   const [upiRefNumber, setUpiRefNumber] = useState<string>('');
+
+  useEffect(() => {
+    setShopUpiId(resolveTenantUpiVpa(tenant));
+    setUseUploadedQr(tenant?.paymentQrMode === 'UPLOADED' && Boolean(tenant?.qrImageUrl));
+  }, [tenant]);
 
   // Credit / Udhaar Mode State
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
@@ -192,7 +203,10 @@ export const NewBillScreen = () => {
       } else if (paymentMethod === 'UPI') {
         payload.upiId = customerUpiId.trim() || undefined;
         payload.upiRef = upiRefNumber.trim() || undefined;
-        payload.notes = `Paid to shop UPI: ${shopUpiId}`;
+        payload.notes =
+          useUploadedQr && tenant?.qrImageUrl
+            ? 'Paid via Shop Uploaded QR'
+            : `Paid to shop UPI: ${shopUpiId}`;
       }
 
       await createSale(payload);
@@ -230,7 +244,11 @@ export const NewBillScreen = () => {
         ]
       );
     } catch (e: any) {
-      const msg = e?.response?.data?.error || e?.message || 'Failed to complete transaction';
+      const msg =
+        e?.response?.data?.error ||
+        e?.userMessage ||
+        e?.message ||
+        'Failed to complete transaction';
       Alert.alert('Transaction Failed', msg);
     } finally {
       setSubmitting(false);
@@ -252,9 +270,17 @@ export const NewBillScreen = () => {
   );
 
   // Dynamic UPI string and QR link
-  const shopName = tenant?.shopName || 'Retail Kirana Store';
-  const upiIntentString = `upi://pay?pa=${encodeURIComponent(shopUpiId)}&pn=${encodeURIComponent(shopName)}&am=${total}&cu=INR&tn=POS%20Bill`;
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=2&data=${encodeURIComponent(upiIntentString)}`;
+  const shopName = tenant?.upiPayeeName || tenant?.shopName || 'Retail Kirana Store';
+  const upiIntentString = buildUpiIntentString({
+    vpa: shopUpiId,
+    payeeName: shopName,
+    amount: total,
+    note: 'POS Bill',
+  });
+  const qrCodeUrl = buildQrCodeUrl(upiIntentString, 220);
+  const hasUploadedQr = Boolean(tenant?.qrImageUrl);
+  const showingUploadedQr = useUploadedQr && hasUploadedQr;
+  const hasSavedGenerated = hasConfiguredGeneratedQr(tenant);
 
   return (
     <ScreenContainer>
@@ -574,16 +600,75 @@ export const NewBillScreen = () => {
               </View>
               <View style={{ flex: 1, marginLeft: 10 }}>
                 <Text style={styles.modeTitle}>UPI Payment & Shop QR</Text>
-                <Text style={styles.modeSub}>Customer scans to pay exact bill amount</Text>
+                <Text style={styles.modeSub}>
+                  {showingUploadedQr
+                    ? 'Showing your uploaded shop QR code'
+                    : 'Customer scans to pay exact bill amount'}
+                </Text>
               </View>
+              <TouchableOpacity
+                onPress={() => navigation.navigate(ROUTES.PAYMENT_QR_SETTINGS)}
+                style={styles.manageQrChip}
+              >
+                <Text style={styles.manageQrChipText}>⚙️ QR Setup</Text>
+              </TouchableOpacity>
             </View>
+
+            {/* Quick toggle if shop has both custom QR image and UPI/bank details */}
+            {hasUploadedQr && (
+              <View style={styles.qrModeToggleRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.qrModeToggleBtn,
+                    showingUploadedQr && styles.qrModeToggleBtnActive,
+                  ]}
+                  onPress={() => setUseUploadedQr(true)}
+                >
+                  <Text
+                    style={[
+                      styles.qrModeToggleText,
+                      showingUploadedQr && styles.qrModeToggleTextActive,
+                    ]}
+                  >
+                    🖼️ Custom Shop QR
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.qrModeToggleBtn,
+                    !showingUploadedQr && styles.qrModeToggleBtnActive,
+                  ]}
+                  onPress={() => setUseUploadedQr(false)}
+                >
+                  <Text
+                    style={[
+                      styles.qrModeToggleText,
+                      !showingUploadedQr && styles.qrModeToggleTextActive,
+                    ]}
+                  >
+                    ⚡ Dynamic Bill QR{hasSavedGenerated ? '' : ' (VPA)'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {/* Shop QR Code Container */}
             <View style={styles.qrCardContainer}>
               <Text style={styles.qrStoreName}>{shopName}</Text>
               <Text style={styles.qrAmountText}>₹{total.toLocaleString('en-IN')}</Text>
 
-              {total > 0 ? (
+              {showingUploadedQr ? (
+                <View style={styles.qrImageFrame}>
+                  <Image
+                    source={{ uri: tenant?.qrImageUrl || '' }}
+                    style={styles.qrImage}
+                    resizeMode="contain"
+                  />
+                  <Text style={styles.qrScanText}>
+                    Scan &amp; pay ₹{total.toLocaleString('en-IN')} with any UPI App
+                  </Text>
+                </View>
+              ) : total > 0 ? (
                 <View style={styles.qrImageFrame}>
                   <Image
                     source={{ uri: qrCodeUrl }}
@@ -601,32 +686,34 @@ export const NewBillScreen = () => {
               )}
 
               {/* Shop VPA Display & Inline Editor */}
-              <View style={styles.vpaRow}>
-                <Text style={styles.vpaLabel}>Shop VPA:</Text>
-                {isEditingShopUpi ? (
-                  <View style={{ flexDirection: 'row', flex: 1, marginLeft: 8 }}>
-                    <TextInput
-                      style={styles.vpaInput}
-                      value={shopUpiId}
-                      onChangeText={setShopUpiId}
-                      autoCapitalize="none"
-                    />
-                    <TouchableOpacity
-                      onPress={() => setIsEditingShopUpi(false)}
-                      style={styles.vpaDoneBtn}
-                    >
-                      <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 12 }}>Save</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 6 }}>
-                    <Text style={styles.vpaText}>{shopUpiId}</Text>
-                    <TouchableOpacity onPress={() => setIsEditingShopUpi(true)} style={{ marginLeft: 6 }}>
-                      <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '700' }}>✏️ Edit</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </View>
+              {!showingUploadedQr && (
+                <View style={styles.vpaRow}>
+                  <Text style={styles.vpaLabel}>Shop VPA:</Text>
+                  {isEditingShopUpi ? (
+                    <View style={{ flexDirection: 'row', flex: 1, marginLeft: 8 }}>
+                      <TextInput
+                        style={styles.vpaInput}
+                        value={shopUpiId}
+                        onChangeText={setShopUpiId}
+                        autoCapitalize="none"
+                      />
+                      <TouchableOpacity
+                        onPress={() => setIsEditingShopUpi(false)}
+                        style={styles.vpaDoneBtn}
+                      >
+                        <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 12 }}>Save</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 6 }}>
+                      <Text style={styles.vpaText}>{shopUpiId}</Text>
+                      <TouchableOpacity onPress={() => setIsEditingShopUpi(true)} style={{ marginLeft: 6 }}>
+                        <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '700' }}>✏️ Edit</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              )}
 
               <Text style={styles.upiBadges}>Google Pay • PhonePe • Paytm • BHIM • Cred</Text>
             </View>
@@ -1239,6 +1326,47 @@ const styles = StyleSheet.create({
   },
 
   // UPI SPECIFIC STYLES
+  manageQrChip: {
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.primary,
+  },
+  manageQrChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  qrModeToggleRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10,
+  },
+  qrModeToggleBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+  },
+  qrModeToggleBtnActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight,
+  },
+  qrModeToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  qrModeToggleTextActive: {
+    color: colors.primaryDark,
+    fontWeight: '700',
+  },
   qrCardContainer: {
     alignItems: 'center',
     backgroundColor: '#F8FAFC',

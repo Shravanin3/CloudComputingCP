@@ -23,16 +23,37 @@ export async function withTenantContext<T>(
     throw new Error(`Security Exception: Invalid tenant ID format "${tenantId}"`);
   }
 
-  return await prisma.$transaction(
-    async (tx) => {
-      // Inject the verified tenant context into PostgreSQL RLS kernel
-      await tx.$executeRawUnsafe(`SET LOCAL app.current_tenant = '${tenantId}'`);
-      // Execute business operations within isolated tenant scope
-      return await callback(tx as unknown as PrismaClient);
-    },
-    {
-      maxWait: options?.maxWait ?? 10000,
-      timeout: options?.timeout ?? 30000,
+  const maxAttempts = 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await prisma.$transaction(
+        async (tx) => {
+          // Inject the verified tenant context into PostgreSQL RLS kernel
+          await tx.$executeRawUnsafe(`SET LOCAL app.current_tenant = '${tenantId}'`);
+          // Execute business operations within isolated tenant scope
+          return await callback(tx as unknown as PrismaClient);
+        },
+        {
+          maxWait: options?.maxWait ?? 10000,
+          timeout: options?.timeout ?? 30000,
+        }
+      );
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      const isTransientConnectionDrop =
+        err?.code === 'P1017' ||
+        err?.code === 'P1001' ||
+        msg.includes('Closed') ||
+        msg.includes('Connection terminated') ||
+        msg.includes('ECONNRESET');
+
+      if (attempt < maxAttempts && isTransientConnectionDrop) {
+        await prisma.$connect().catch(() => {});
+        continue;
+      }
+      throw err;
     }
-  );
+  }
+
+  throw new Error('Failed to execute tenant transaction');
 }

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from './auth.service';
-import { registerSchema, loginSchema } from './auth.validation';
+import { registerSchema, loginSchema, updatePaymentQrSchema } from './auth.validation';
 
 export class AuthController {
   static async register(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -44,6 +44,27 @@ export class AuthController {
       const data = await AuthService.getMe(userId);
       res.status(200).json({
         success: true,
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updatePaymentQr(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const tenantId = req.tenantId;
+      if (!tenantId) {
+        res.status(401).json({ success: false, error: 'Unauthorized' });
+        return;
+      }
+
+      const validated = updatePaymentQrSchema.parse(req.body);
+      const data = await AuthService.updatePaymentQr(tenantId, validated);
+
+      res.status(200).json({
+        success: true,
+        message: 'Shop payment QR settings updated successfully',
         data,
       });
     } catch (err) {

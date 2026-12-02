@@ -103,7 +103,7 @@ export const ProductsScreen = () => {
           contentContainerStyle={{ paddingBottom: 24 }}
           renderItem={({ item }) => {
             const stock = item.inventory?.stockQuantity ?? item.stock ?? 0;
-            const isLow = stock <= 10;
+            const isLow = stock <= 5;
 
             return (
               <TouchableOpacity

@@ -29,14 +29,26 @@ enum UserRole {
   Cashier
 }
 
+enum PaymentQrMode {
+  GENERATED
+  UPLOADED
+}
+
 model Tenant {
-  id               String           @id @default(uuid()) @map("tenant_id") @db.Uuid
-  shopName         String           @map("shop_name") @db.VarChar(255)
-  gstinNumber      String?          @map("gstin_number") @db.VarChar(15)
-  address          String?          @map("address") @db.Text
-  subscriptionTier SubscriptionTier @default(FREE) @map("subscription_tier")
-  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                String           @id @default(uuid()) @map("tenant_id") @db.Uuid
+  shopName          String           @map("shop_name") @db.VarChar(255)
+  gstinNumber       String?          @map("gstin_number") @db.VarChar(15)
+  address           String?          @map("address") @db.Text
+  subscriptionTier  SubscriptionTier @default(FREE) @map("subscription_tier")
+  paymentQrMode     PaymentQrMode    @default(GENERATED) @map("payment_qr_mode")
+  upiId             String?          @map("upi_id") @db.VarChar(100)
+  upiPayeeName      String?          @map("upi_payee_name") @db.VarChar(255)
+  bankAccountNumber String?          @map("bank_account_number") @db.VarChar(34)
+  bankIfscCode      String?          @map("bank_ifsc_code") @db.VarChar(20)
+  bankName          String?          @map("bank_name") @db.VarChar(120)
+  qrImageUrl        String?          @map("qr_image_url") @db.Text
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
   users         User[]

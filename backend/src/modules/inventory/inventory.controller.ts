@@ -17,7 +17,8 @@ export class InventoryController {
         return tx.inventory.findMany({
           where: {
             tenantId,
-            ...(lowStockOnly ? { stockQuantity: { lte: 10 } } : {}),
+            product: { isActive: true },
+            ...(lowStockOnly ? { stockQuantity: { lte: 5 } } : {}),
           },
           include: {
             product: {
