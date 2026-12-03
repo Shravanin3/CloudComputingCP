@@ -15,15 +15,21 @@ This project delivers a **cloud-native, multi-tenant Software-as-a-Service (SaaS
 +-----------------------------------------------------------------------------------+
 |                                 CORE HIGHLIGHTS                                   |
 +-----------------------------------------------------------------------------------+
-|  • Frontend:       React Native (TypeScript) - Cross-Platform Mobile POS          |
-|  • Backend:        Node.js + TypeScript (Express/Fastify) Modular Monolith        |
-|  • Database:       Azure Database for PostgreSQL Flexible Server                  |
+|  • Frontend:       React Native + Expo (SDK 58, TypeScript) — Android / iOS / Web |
+|  • Backend:        Node.js + TypeScript (Express + Prisma) Modular Monolith       |
+|  • Database:       Amazon RDS for PostgreSQL (with Neon/Docker local support)     |
 |  • Multi-Tenancy:  Pool Model (Shared DB + Shared Schema) via Kernel-Level RLS    |
-|  • Cloud:          Microsoft Azure (Container Apps, ACR, App Gateway, Key Vault)  |
-|  • Data Integrity: Strict ACID Transactions, Double-Entry Simulation, FIFO COGS   |
-|  • DevOps:         Dockerized containers automated with GitHub Actions CI/CD      |
+|  • Cloud (AWS):    CloudFront, S3 (OAC), ECS Express Mode (Fargate + ALB), ECR    |
+|  • Data Integrity: Strict ACID Transactions, Double-Entry Ledger, FIFO COGS       |
+|  • DevOps:         Multi-stage Docker + GitHub Actions CI/CD (+ Render fallback)  |
 +-----------------------------------------------------------------------------------+
 ```
+
+> **Live AWS Deployment**  
+> • **Frontend (CloudFront + S3):** https://d1anr1a4ph1ttf.cloudfront.net  
+> • **Backend API (ECS Express Mode):** https://ms-348ef7b075394516915c2d97f3cc8cb3.ecs.ap-south-1.on.aws  
+> • **Demo Login:** `ramesh@ganeshkirana.com` / `password123`  
+> • See [PROJECT_ARCHITECTURE_AND_UPDATES.md](PROJECT_ARCHITECTURE_AND_UPDATES.md) for the full cloud service inventory and changelog.
 
 ---
 
@@ -58,51 +64,51 @@ A unified, intuitive mobile platform designed for varying digital literacy level
 
 ## 🏛️ System Architecture
 
-The system is structured as a **Modular Monolith** running inside Docker containers on **Azure Container Apps**. This pattern prevents the premature network latency and service mesh complexity of microservices, while eliminating serverless "cold starts" during rapid customer checkout.
+The system is structured as a **Modular Monolith** running inside Docker containers on **Amazon ECS Express Mode (AWS Fargate + ALB)**, with static frontend delivery via **Amazon S3 + CloudFront** and managed **Amazon RDS for PostgreSQL** (`ap-south-1`).
 
-### Cloud Architecture Flow
+### AWS Cloud Architecture Flow
 
 ```mermaid
 flowchart TD
     subgraph ClientLayer["Client Layer"]
-        Mobile["React Native Mobile App<br/>(iOS / Android / Web)"]
+        Mobile["React Native / Expo App<br/>(Android / iOS / Web)"]
     end
 
-    subgraph SecurityNetwork["Azure Edge & Ingress"]
-        AppGateway["Azure Application Gateway<br/>(TLS 1.3 Termination, WAF, Routing)"]
+    subgraph FrontendCDN["AWS Edge & Static Hosting"]
+        CloudFront["Amazon CloudFront<br/>(Global CDN + HTTPS/TLS + SPA Routing)"]
+        S3["Amazon S3<br/>(Private Bucket + OAC: mobile/dist)"]
     end
 
-    subgraph ComputeLayer["Azure Container Apps (Serverless Containers)"]
-        subgraph BackendDocker["Node.js + TypeScript (Modular Monolith)"]
+    subgraph ComputeLayer["Amazon ECS Express Mode (Fargate + ALB)"]
+        subgraph BackendDocker["Node.js + TypeScript (Modular Monolith :5000)"]
             AuthMod["Auth & Tenant Injector Middleware"]
-            BizLogic["Business Domain Modules<br/>(Sales, Purchases, Inventory, Ledger)"]
-            ReportMod["Financial & P&L Engine"]
+            BizLogic["Business Domain Modules<br/>(POS Cash/UPI/Credit, Inventory, Ledger)"]
+            ReportMod["Financial Charts & P&L Engine"]
             HealthCheck["/health Endpoint"]
             AuthMod --> BizLogic
             BizLogic --> ReportMod
         end
     end
 
-    subgraph DataStorage["Azure Managed Data Tier"]
-        Postgres[("Azure Database for PostgreSQL<br/>Flexible Server<br/>(Kernel-Level RLS + ACID)")]
-        BlobStorage[("Azure Blob Storage<br/>(Invoices, Media, Backups)")]
-        KeyVault[("Azure Key Vault<br/>(Secrets, Connection Strings, Keys)")]
+    subgraph DataStorage["AWS Managed Data Tier & Security"]
+        Postgres[("Amazon RDS for PostgreSQL<br/>(VPC + Security Group + Kernel RLS + ACID)")]
+        IAM["AWS IAM<br/>(github-ecr-pusher, ecsTaskExecutionRole)"]
     end
 
     subgraph Observability["Observability & CI/CD"]
-        Monitor["Azure Monitor & Application Insights<br/>(Log Analytics, Health Alerts)"]
-        ACR["Azure Container Registry (ACR)"]
-        GitHubActions["GitHub Actions CI/CD"]
+        Monitor["Amazon CloudWatch<br/>(Container Logs & Health Metrics)"]
+        ECR["Amazon ECR<br/>(msme-fintech-backend)"]
+        GitHubActions["GitHub Actions CI/CD<br/>(.github/workflows/aws-ecr.yml)"]
     end
 
-    Mobile -->|HTTPS / REST API /api/v1| AppGateway
-    AppGateway --> BackendDocker
+    Mobile -->|HTTPS UI| CloudFront
+    CloudFront -->|OAC| S3
+    Mobile -->|HTTPS REST API /api/v1| BackendDocker
     BackendDocker <-->|SET LOCAL app.current_tenant| Postgres
-    BackendDocker <--> BlobStorage
-    BackendDocker -.-> KeyVault
     BackendDocker -.-> Monitor
-    GitHubActions -->|Docker Build & Push| ACR
-    ACR -->|Pull Image & Deploy Revision| ComputeLayer
+    IAM -.-> GitHubActions
+    GitHubActions -->|Docker Build & Push| ECR
+    ECR -->|Pull Image & Deploy| ComputeLayer
 ```
 
 ---
@@ -404,17 +410,37 @@ CloudComputingCP/
 │   ├── Dockerfile            # Production Docker image [Member 3]
 │   └── package.json
 │
-├── infrastructure/           # [Member 4] Azure Cloud Configuration
-│   ├── terraform/            # (or Bicep/ARM/Azure CLI scripts)
-│   └── azure/
-│
 ├── .github/
 │   └── workflows/
-│       └── deploy.yml        # CI/CD GitHub Actions pipeline [Member 4]
+│       └── aws-ecr.yml       # CI/CD: Build & push backend image to Amazon ECR
 │
-├── docs/                     # Documentation, ERD, API specs
+├── docker-compose.yml        # Local PostgreSQL 15 container
+├── render.yaml               # Render PaaS + Static Site deployment blueprint
+├── PROJECT_ARCHITECTURE_AND_UPDATES.md  # Full cloud services & changelog
 └── README.md                 # Master Project Blueprint
 ```
+
+---
+
+## 🚀 Quick Start (Local Development)
+
+1. **Start Backend (`backend/`):**
+   ```powershell
+   cd backend
+   npm install
+   npx prisma db push
+   npm run seed
+   npm run dev
+   ```
+2. **Start Frontend (`mobile/`):**
+   ```powershell
+   cd mobile
+   npm install
+   npx expo start --web        # Web browser (http://localhost:8081)
+   # OR via USB cable on Android:
+   .\connect_usb.bat
+   npx expo start --localhost -c
+   ```
 
 ---
 
