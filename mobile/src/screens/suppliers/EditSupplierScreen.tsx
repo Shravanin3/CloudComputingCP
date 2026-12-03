@@ -16,6 +16,10 @@ export const EditSupplierScreen = () => {
 
   const [name, setName] = useState(supplier?.name || '');
   const [phone, setPhone] = useState(supplier?.phone || '');
+  const [upiId, setUpiId] = useState(supplier?.upiId || '');
+  const [bankAccountNumber, setBankAccountNumber] = useState(supplier?.bankAccountNumber || '');
+  const [bankIfscCode, setBankIfscCode] = useState(supplier?.bankIfscCode || '');
+  const [bankName, setBankName] = useState(supplier?.bankName || '');
   const [loading, setLoading] = useState(false);
 
   const handleSave = async () => {
@@ -26,6 +30,10 @@ export const EditSupplierScreen = () => {
       const updated = await updateSupplier(supplier.id, {
         name: name.trim(),
         phone: phone.trim() || undefined,
+        upiId: upiId.trim() || null,
+        bankAccountNumber: bankAccountNumber.trim() || null,
+        bankIfscCode: bankIfscCode.trim().toUpperCase() || null,
+        bankName: bankName.trim() || null,
       });
       Alert.alert('Success', 'Supplier profile updated successfully.', [
         {
@@ -65,6 +73,37 @@ export const EditSupplierScreen = () => {
             onChangeText={setPhone}
             keyboardType="phone-pad"
             placeholder="e.g. 9876543210"
+          />
+
+          <AppInput
+            label="Supplier UPI ID (Optional)"
+            value={upiId}
+            onChangeText={setUpiId}
+            autoCapitalize="none"
+            placeholder="e.g. mahavir@okaxis"
+          />
+
+          <AppInput
+            label="Bank Account Number (Optional)"
+            value={bankAccountNumber}
+            onChangeText={setBankAccountNumber}
+            keyboardType="number-pad"
+            placeholder="e.g. 123456789012"
+          />
+
+          <AppInput
+            label="IFSC Code (Optional)"
+            value={bankIfscCode}
+            onChangeText={(t) => setBankIfscCode(t.toUpperCase())}
+            autoCapitalize="characters"
+            placeholder="e.g. SBIN0001234"
+          />
+
+          <AppInput
+            label="Bank Name (Optional)"
+            value={bankName}
+            onChangeText={setBankName}
+            placeholder="e.g. State Bank of India"
           />
 
           <View style={{ marginTop: 12 }}>

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { withTenantContext } from '../../config/database';
 import { createPurchaseSchema } from './purchases.validation';
+import { recordPurchaseBillTx } from './purchase.helper';
 
 export class PurchaseController {
   static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -86,113 +87,46 @@ export class PurchaseController {
       const tenantId = req.tenantId!;
       const validated = createPurchaseSchema.parse(req.body);
 
+      const parsedDate = validated.purchaseDate ? new Date(validated.purchaseDate) : new Date();
+      if (isNaN(parsedDate.getTime())) {
+        res.status(400).json({ success: false, error: 'Invalid purchase date format' });
+        return;
+      }
+
+      const paymentMethod = validated.paymentMethod ?? (validated.isPaid ? 'CASH' : 'CREDIT');
+
       const result = await withTenantContext(tenantId, async (tx) => {
-        let totalAmount = 0;
-        const lineItemsToCreate: Array<{
-          productId: string;
-          quantity: number;
-          unitCost: number;
-          lineTotal: number;
-        }> = [];
-
-        for (const item of validated.items) {
-          const product = await tx.product.findFirst({
-            where: { id: item.productId, tenantId },
-          });
-
-          if (!product) {
-            throw new Error(`Product not found (ID: ${item.productId})`);
-          }
-
-          const lineTotal = item.unitCost * item.quantity;
-          totalAmount += lineTotal;
-
-          lineItemsToCreate.push({
-            productId: product.id,
-            quantity: item.quantity,
-            unitCost: item.unitCost,
-            lineTotal,
-          });
-        }
-
-        // 1. Create Purchase record
-        const purchase = await tx.purchase.create({
-          data: {
-            tenantId,
-            supplierId: validated.supplierId,
-            totalAmount,
-          },
-        });
-
-        // 2. Create Purchase Items & Increment Stock
-        for (const item of lineItemsToCreate) {
-          await tx.purchaseItem.create({
-            data: {
-              tenantId,
-              purchaseId: purchase.id,
-              productId: item.productId,
-              quantity: item.quantity,
-              unitCost: item.unitCost,
-              lineTotal: item.lineTotal,
-            },
-          });
-
-          // Increment inventory stock
-          await tx.inventory.upsert({
-            where: { productId: item.productId },
-            update: {
-              stockQuantity: { increment: item.quantity },
-              lastRestockedDate: new Date(),
-            },
-            create: {
-              tenantId,
-              productId: item.productId,
-              stockQuantity: item.quantity,
-            },
-          });
-
-          // Update cost price on product master catalog to reflect latest procurement price
-          await tx.product.update({
-            where: { id: item.productId, tenantId },
-            data: { costPrice: item.unitCost },
-          });
-        }
-
-        // 3. Update Supplier Payable Balance if on credit
-        if (!validated.isPaid && validated.supplierId) {
-          await tx.supplier.update({
+        let supplierName: string | undefined;
+        if (validated.supplierId) {
+          const supplier = await tx.supplier.findFirst({
             where: { id: validated.supplierId, tenantId },
-            data: { payableBalance: { increment: totalAmount } },
+            select: { name: true },
           });
-
-          await tx.transaction.create({
-            data: {
-              tenantId,
-              entityType: 'SUPPLIER',
-              entityId: validated.supplierId,
-              amount: totalAmount, // Positive indicates debt owed to supplier
-              referenceType: 'PURCHASE',
-              referenceId: purchase.id,
-            },
-          });
+          if (!supplier) {
+            throw new Error('Supplier not found');
+          }
+          supplierName = supplier.name;
         }
 
-        return tx.purchase.findUnique({
-          where: { id: purchase.id },
-          include: {
-            supplier: true,
-            purchaseItems: { include: { product: true } },
-          },
+        return recordPurchaseBillTx(tx, {
+          tenantId,
+          supplierId: validated.supplierId ?? null,
+          supplierName,
+          purchaseDate: parsedDate,
+          paymentMethod,
+          paidAmount: validated.paidAmount,
+          notes: validated.notes,
+          items: validated.items,
         });
       });
 
       res.status(201).json({
         success: true,
-        message: 'Stock purchase recorded successfully',
+        message: 'Purchase bill recorded, inventory restocked, and expense logged',
         data: result,
       });
     } catch (err: any) {
-      if (err.message.includes('Product not found')) {
+      if (err.message.includes('Product not found') || err.message.includes('Supplier not found')) {
         res.status(400).json({ success: false, error: err.message });
         return;
       }

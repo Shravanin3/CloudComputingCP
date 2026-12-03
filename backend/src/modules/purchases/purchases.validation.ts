@@ -8,6 +8,10 @@ export const createPurchaseItemSchema = z.object({
 
 export const createPurchaseSchema = z.object({
   supplierId: z.string().uuid('Invalid supplier ID format').optional().nullable(),
-  isPaid: z.boolean().default(true),
+  purchaseDate: z.string().optional(),
+  paymentMethod: z.enum(['CASH', 'UPI', 'CREDIT']).default('CREDIT'),
+  paidAmount: z.number().nonnegative('Paid amount cannot be negative').optional(),
+  isPaid: z.boolean().optional(),
+  notes: z.string().max(500).optional(),
   items: z.array(createPurchaseItemSchema).min(1, 'Purchase must contain at least one item'),
 });

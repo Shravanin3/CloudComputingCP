@@ -7,6 +7,7 @@ import {
   RefreshControl,
   Alert,
   TextInput,
+  ScrollView,
   StyleSheet,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -16,7 +17,9 @@ import { AppButton } from '../../components/common/AppButton';
 import { LoadingState } from '../../components/common/LoadingState';
 import { EmptyState } from '../../components/common/EmptyState';
 import { getInventory, restockInventory } from '../../services/inventory/inventoryService';
+import { getSuppliers, createPurchaseBill } from '../../services/suppliers/supplierService';
 import { Inventory } from '../../types/inventory';
+import { Supplier } from '../../types/supplier';
 import { colors } from '../../constants/colors';
 
 const LOW_STOCK_THRESHOLD = 5;
@@ -30,12 +33,20 @@ export const InventoryScreen = () => {
 
   const [restockItemId, setRestockItemId] = useState<string | null>(null);
   const [restockQty, setRestockQty] = useState('10');
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
+  const [restockUnitCost, setRestockUnitCost] = useState('');
+  const [restockBillDate, setRestockBillDate] = useState(
+    new Date().toISOString().split('T')[0]
+  );
+  const [restockPaymentMethod, setRestockPaymentMethod] = useState<'CREDIT' | 'CASH' | 'UPI'>('CREDIT');
   const [submitting, setSubmitting] = useState(false);
 
   const fetchInventory = async () => {
     try {
-      const data = await getInventory();
+      const [data, supList] = await Promise.all([getInventory(), getSuppliers()]);
       setInventory(data);
+      setSuppliers(supList);
     } catch (e) {
       console.log('Error fetching inventory:', e);
     } finally {
@@ -63,10 +74,37 @@ export const InventoryScreen = () => {
     }
     setSubmitting(true);
     try {
-      await restockInventory({ productId, quantityToAdd: qty });
-      Alert.alert('Restock Successful', `Added ${qty} units to inventory stock.`);
+      if (selectedSupplierId) {
+        const cost = Number(restockUnitCost);
+        if (!cost || cost <= 0) {
+          Alert.alert('Invalid Unit Cost', 'Please enter a valid positive unit cost.');
+          setSubmitting(false);
+          return;
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(restockBillDate.trim())) {
+          Alert.alert('Invalid Date', 'Please enter Bill Date in YYYY-MM-DD format.');
+          setSubmitting(false);
+          return;
+        }
+        const total = Math.round(qty * cost * 100) / 100;
+        await createPurchaseBill({
+          supplierId: selectedSupplierId,
+          purchaseDate: restockBillDate.trim(),
+          paymentMethod: restockPaymentMethod,
+          paidAmount: restockPaymentMethod === 'CREDIT' ? 0 : total,
+          items: [{ productId, quantity: qty, unitCost: cost }],
+        });
+        Alert.alert(
+          'Restock & Bill Saved',
+          `Added ${qty} units to stock, recorded ₹${total.toLocaleString('en-IN')} vendor bill, and logged Expense.`
+        );
+      } else {
+        await restockInventory({ productId, quantityToAdd: qty });
+        Alert.alert('Restock Successful', `Added ${qty} units to inventory stock.`);
+      }
       setRestockItemId(null);
       setRestockQty('10');
+      setSelectedSupplierId(null);
       fetchInventory();
     } catch (e: any) {
       const msg = e?.response?.data?.error || e?.message || 'Failed to restock item';
@@ -204,8 +242,52 @@ export const InventoryScreen = () => {
                 {/* RESTOCK ACCORDION BOX */}
                 {isRestocking ? (
                   <View style={styles.restockBox}>
+                    <Text style={styles.restockPrompt}>Select Vendor (creates Bill &amp; Expense):</Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={{ marginBottom: 10 }}
+                      contentContainerStyle={{ gap: 6 }}
+                    >
+                      <TouchableOpacity
+                        style={[
+                          styles.vendorChip,
+                          selectedSupplierId === null && styles.vendorChipActive,
+                        ]}
+                        onPress={() => setSelectedSupplierId(null)}
+                      >
+                        <Text
+                          style={[
+                            styles.vendorChipText,
+                            selectedSupplierId === null && styles.vendorChipTextActive,
+                          ]}
+                        >
+                          Manual Only
+                        </Text>
+                      </TouchableOpacity>
+                      {suppliers.map((sup) => {
+                        const active = selectedSupplierId === sup.id;
+                        return (
+                          <TouchableOpacity
+                            key={sup.id}
+                            style={[styles.vendorChip, active && styles.vendorChipActive]}
+                            onPress={() => setSelectedSupplierId(sup.id)}
+                          >
+                            <Text
+                              style={[
+                                styles.vendorChipText,
+                                active && styles.vendorChipTextActive,
+                              ]}
+                            >
+                              {sup.name}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+
                     <Text style={styles.restockPrompt}>Add Units to Stock:</Text>
-                    
+
                     {/* Quick increment buttons */}
                     <View style={styles.quickQtyRow}>
                       {[5, 10, 25, 50].map((num) => (
@@ -218,6 +300,53 @@ export const InventoryScreen = () => {
                         </TouchableOpacity>
                       ))}
                     </View>
+
+                    {selectedSupplierId && (
+                      <View style={{ marginBottom: 8 }}>
+                        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.miniLabel}>Unit Cost (₹)</Text>
+                            <TextInput
+                              value={restockUnitCost}
+                              onChangeText={setRestockUnitCost}
+                              keyboardType="numeric"
+                              placeholder="Cost"
+                              style={styles.restockInput}
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.miniLabel}>Bill Date</Text>
+                            <TextInput
+                              value={restockBillDate}
+                              onChangeText={setRestockBillDate}
+                              placeholder="YYYY-MM-DD"
+                              style={styles.restockInput}
+                            />
+                          </View>
+                        </View>
+                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                          {(['CREDIT', 'CASH', 'UPI'] as const).map((pm) => {
+                            const active = restockPaymentMethod === pm;
+                            return (
+                              <TouchableOpacity
+                                key={pm}
+                                onPress={() => setRestockPaymentMethod(pm)}
+                                style={[styles.vendorChip, active && styles.vendorChipActive]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.vendorChipText,
+                                    active && styles.vendorChipTextActive,
+                                  ]}
+                                >
+                                  {pm}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    )}
 
                     <View style={styles.restockInputRow}>
                       <TextInput
@@ -235,7 +364,13 @@ export const InventoryScreen = () => {
                         style={{ marginRight: 8, paddingHorizontal: 12 }}
                       />
                       <AppButton
-                        title={submitting ? 'Saving...' : 'Add Stock'}
+                        title={
+                          submitting
+                            ? 'Saving...'
+                            : selectedSupplierId
+                            ? 'Add & Log Bill'
+                            : 'Add Stock'
+                        }
                         size="sm"
                         variant="success"
                         onPress={() => handleRestock(item.productId)}
@@ -250,6 +385,10 @@ export const InventoryScreen = () => {
                     onPress={() => {
                       setRestockItemId(item.productId);
                       setRestockQty('10');
+                      setRestockUnitCost(
+                        String(Number(item.product?.costPrice) || Number(item.product?.sellingPrice) || '')
+                      );
+                      setRestockBillDate(new Date().toISOString().split('T')[0]);
                     }}
                   >
                     <Text style={styles.restockTriggerText}>+ Restock Item</Text>
@@ -422,5 +561,32 @@ const styles = StyleSheet.create({
     fontSize: 14,
     backgroundColor: '#FFF',
     marginRight: 8,
+  },
+  vendorChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  vendorChipActive: {
+    backgroundColor: '#EEF2FF',
+    borderColor: colors.primary,
+  },
+  vendorChipText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  vendorChipTextActive: {
+    color: colors.primary,
+    fontWeight: '700',
+  },
+  miniLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: 3,
   },
 });

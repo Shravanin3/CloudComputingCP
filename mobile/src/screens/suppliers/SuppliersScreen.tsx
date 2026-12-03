@@ -52,16 +52,30 @@ export const SuppliersScreen = () => {
 
   if (loading) return <LoadingState message="Loading suppliers & distributors..." />;
 
+  const getEffectivePayable = (s: Supplier) => {
+    const billsDue = (s.purchases || []).reduce(
+      (sum, b) => sum + Math.max(0, (Number(b.totalAmount) || 0) - (Number(b.paidAmount) || 0)),
+      0
+    );
+    return Math.max(Number(s.payableBalance) || 0, billsDue);
+  };
+
   const filteredSuppliers = suppliers.filter((s) => {
     const q = search.toLowerCase();
     const matchesQuery =
       s.name.toLowerCase().includes(q) || (s.phone && s.phone.includes(q));
-    const hasPayable = (Number(s.payableBalance) || 0) > 0;
+    const hasPayable = getEffectivePayable(s) > 0;
     return matchesQuery && (onlyWithPayable ? hasPayable : true);
   });
 
   const totalPayable = suppliers.reduce(
-    (sum, s) => sum + (Number(s.payableBalance) || 0),
+    (sum, s) => sum + getEffectivePayable(s),
+    0
+  );
+  const totalAllBills = suppliers.reduce(
+    (sum, s) =>
+      sum +
+      (s.purchases || []).reduce((bSum, b) => bSum + (Number(b.totalAmount) || 0), 0),
     0
   );
 
@@ -84,7 +98,9 @@ export const SuppliersScreen = () => {
       <AppCard style={styles.kpiBanner}>
         <Text style={styles.kpiLabel}>Total Vendor Payables (Debt Owed)</Text>
         <Text style={styles.kpiValue}>₹{totalPayable.toLocaleString('en-IN')}</Text>
-        <Text style={styles.kpiSub}>Across {suppliers.length} FMCG distributors</Text>
+        <Text style={styles.kpiSub}>
+          Total Bills Across {suppliers.length} Vendors: ₹{totalAllBills.toLocaleString('en-IN')}
+        </Text>
       </AppCard>
 
       {/* SEARCH AND FILTERS */}
@@ -144,8 +160,13 @@ export const SuppliersScreen = () => {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={{ paddingBottom: 24 }}
           renderItem={({ item }) => {
-            const payable = Number(item.payableBalance) || 0;
+            const payable = getEffectivePayable(item);
             const hasPayable = payable > 0;
+            const billsCount = item.purchases?.length || 0;
+            const vendorTotalBills = (item.purchases || []).reduce(
+              (sum, b) => sum + (Number(b.totalAmount) || 0),
+              0
+            );
 
             return (
               <TouchableOpacity
@@ -165,6 +186,9 @@ export const SuppliersScreen = () => {
                       {item.phone && (
                         <Text style={styles.supplierPhone}>📞 {item.phone}</Text>
                       )}
+                      <Text style={styles.supplierPhone}>
+                        Bills ({billsCount}): ₹{vendorTotalBills.toLocaleString('en-IN')}
+                      </Text>
                     </View>
 
                     <View style={{ alignItems: 'flex-end' }}>

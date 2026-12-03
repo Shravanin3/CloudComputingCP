@@ -31,6 +31,10 @@ export const ENDPOINTS = {
     BY_ID: (id: string) => `/suppliers/${id}`,
     PAYMENTS: (id: string) => `/suppliers/${id}/payments`,
   },
+  PURCHASES: {
+    BASE: '/purchases',
+    BY_ID: (id: string) => `/purchases/${id}`,
+  },
   EXPENSES: {
     BASE: '/expenses',
     BY_ID: (id: string) => `/expenses/${id}`,

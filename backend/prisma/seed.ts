@@ -175,14 +175,15 @@ async function main() {
   console.log('[Seed] Created 4 regular customers with udhaar (credit balances)');
 
   // --------------------------------------------------------------------------
-  // TENANT A: SUPPLIERS (DISTRIBUTORS) WITH PAYABLE BALANCES
+  // TENANT A: SUPPLIERS (DISTRIBUTORS) WITH UPI / BANK DETAILS
   // --------------------------------------------------------------------------
   const supplier1 = await prisma.supplier.create({
     data: {
       tenantId: tenantA.id,
       name: 'Hindustan Unilever Pune Agency',
       phone: '02025531234',
-      payableBalance: 18500.00, // Shop owes distributor
+      upiId: 'hulpune@okicici',
+      payableBalance: 0,
     },
   });
 
@@ -191,7 +192,8 @@ async function main() {
       tenantId: tenantA.id,
       name: 'Amul Dairy Cooperative Pune',
       phone: '02026124567',
-      payableBalance: 6200.00,
+      upiId: 'amulpune@okaxis',
+      payableBalance: 0,
     },
   });
 
@@ -200,10 +202,13 @@ async function main() {
       tenantId: tenantA.id,
       name: 'Parle Agro Wholesale Depot',
       phone: '02027456789',
-      payableBalance: 9400.00,
+      bankAccountNumber: '309812345678',
+      bankIfscCode: 'SBIN0001234',
+      bankName: 'State Bank of India',
+      payableBalance: 0,
     },
   });
-  console.log('[Seed] Created 3 FMCG distributors with payable dues');
+  console.log('[Seed] Created 3 FMCG distributors with UPI/Bank details');
 
   // --------------------------------------------------------------------------
   // TENANT A: HISTORICAL POS SALES & BILLING (LAST 7 DAYS)
@@ -286,40 +291,123 @@ async function main() {
   console.log('[Seed] Created historical and today POS sales transactions');
 
   // --------------------------------------------------------------------------
-  // TENANT A: PROCUREMENT PURCHASES (FROM DISTRIBUTORS)
+  // TENANT A: PROCUREMENT PURCHASES (MULTI-DATE BILLS + EXPENSES + PAYABLES)
   // --------------------------------------------------------------------------
-  const purchase1 = await prisma.purchase.create({
-    data: {
-      tenantId: tenantA.id,
-      supplierId: supplier1.id,
-      totalAmount: 14200.00,
+  const seedBills = [
+    {
+      supplier: supplier1,
       purchaseDate: new Date(Date.now() - 10 * 24 * 3600 * 1000),
-      purchaseItems: {
-        create: [
-          { tenantId: tenantA.id, productId: createdProducts[17].id, quantity: 50, unitCost: 118, lineTotal: 5900 },
-          { tenantId: tenantA.id, productId: createdProducts[18].id, quantity: 50, unitCost: 102, lineTotal: 5100 },
-          { tenantId: tenantA.id, productId: createdProducts[19].id, quantity: 75, unitCost: 44, lineTotal: 3200 },
-        ],
-      },
+      paymentMethod: 'CREDIT',
+      paidAmount: 4000,
+      items: [
+        { prod: createdProducts[17], qty: 35, cost: 118 },
+        { prod: createdProducts[18], qty: 40, cost: 102 },
+        { prod: createdProducts[19], qty: 50, cost: 44 },
+      ],
     },
-  });
+    {
+      supplier: supplier1,
+      purchaseDate: new Date(Date.now() - 4 * 24 * 3600 * 1000),
+      paymentMethod: 'UPI',
+      paidAmount: 7650,
+      items: [
+        { prod: createdProducts[15], qty: 25, cost: 265 },
+        { prod: createdProducts[16], qty: 6, cost: 160 },
+      ],
+    },
+    {
+      supplier: supplier2,
+      purchaseDate: new Date(Date.now() - 6 * 24 * 3600 * 1000),
+      paymentMethod: 'CREDIT',
+      paidAmount: 3000,
+      items: [
+        { prod: createdProducts[7], qty: 25, cost: 305 },
+        { prod: createdProducts[8], qty: 8, cost: 24.5 },
+        { prod: createdProducts[9], qty: 40, cost: 52 },
+        { prod: createdProducts[10], qty: 15, cost: 82 },
+      ],
+    },
+    {
+      supplier: supplier3,
+      purchaseDate: new Date(Date.now() - 8 * 24 * 3600 * 1000),
+      paymentMethod: 'CASH',
+      paidAmount: 20000,
+      items: [
+        { prod: createdProducts[0], qty: 35, cost: 235 },
+        { prod: createdProducts[1], qty: 50, cost: 88 },
+        { prod: createdProducts[2], qty: 40, cost: 155 },
+        { prod: createdProducts[3], qty: 85, cost: 22 },
+        { prod: createdProducts[4], qty: 60, cost: 44 },
+      ],
+    },
+    {
+      supplier: supplier3,
+      purchaseDate: new Date(Date.now() - 2 * 24 * 3600 * 1000),
+      paymentMethod: 'CREDIT',
+      paidAmount: 5000,
+      items: [
+        { prod: createdProducts[5], qty: 45, cost: 125 },
+        { prod: createdProducts[6], qty: 30, cost: 172 },
+        { prod: createdProducts[11], qty: 120, cost: 11.8 },
+        { prod: createdProducts[12], qty: 90, cost: 25 },
+        { prod: createdProducts[13], qty: 55, cost: 37 },
+        { prod: createdProducts[14], qty: 65, cost: 16.5 },
+      ],
+    },
+  ];
 
-  const purchase2 = await prisma.purchase.create({
-    data: {
+  const createdPurchases: Array<{ id: string; supplierId: string; totalAmount: number; paidAmount: number; purchaseDate: Date }> = [];
+  for (const b of seedBills) {
+    const billItems = b.items.map((it) => ({
       tenantId: tenantA.id,
-      supplierId: supplier2.id,
-      totalAmount: 9600.00,
-      purchaseDate: new Date(Date.now() - 3 * 24 * 3600 * 1000),
-      purchaseItems: {
-        create: [
-          { tenantId: tenantA.id, productId: createdProducts[7].id, quantity: 20, unitCost: 305, lineTotal: 6100 },
-          { tenantId: tenantA.id, productId: createdProducts[9].id, quantity: 50, unitCost: 52, lineTotal: 2600 },
-          { tenantId: tenantA.id, productId: createdProducts[10].id, quantity: 10, unitCost: 82, lineTotal: 900 },
-        ],
+      productId: it.prod.id,
+      quantity: it.qty,
+      unitCost: it.cost,
+      lineTotal: Math.round(it.qty * it.cost * 100) / 100,
+    }));
+    const totalAmount = Math.round(billItems.reduce((s, i) => s + i.lineTotal, 0) * 100) / 100;
+    const paidAmount = Math.min(totalAmount, b.paidAmount);
+    const due = Math.max(0, Math.round((totalAmount - paidAmount) * 100) / 100);
+
+    const purchase = await prisma.purchase.create({
+      data: {
+        tenantId: tenantA.id,
+        supplierId: b.supplier.id,
+        totalAmount,
+        paidAmount,
+        paymentMethod: b.paymentMethod,
+        purchaseDate: b.purchaseDate,
+        purchaseItems: { create: billItems },
       },
-    },
-  });
-  console.log('[Seed] Created incoming distributor purchase invoices');
+    });
+
+    if (due > 0) {
+      await prisma.supplier.update({
+        where: { id: b.supplier.id },
+        data: { payableBalance: { increment: due } },
+      });
+    }
+
+    const summary = b.items.map((i) => `${i.prod.name} x${i.qty}`).join(', ');
+    await prisma.expense.create({
+      data: {
+        tenantId: tenantA.id,
+        amount: totalAmount,
+        category: 'Stock Purchase',
+        description: `Purchase from ${b.supplier.name}: ${summary}`,
+        expenseDate: b.purchaseDate,
+      },
+    });
+
+    createdPurchases.push({
+      id: purchase.id,
+      supplierId: b.supplier.id,
+      totalAmount,
+      paidAmount,
+      purchaseDate: b.purchaseDate,
+    });
+  }
+  console.log(`[Seed] Created ${createdPurchases.length} multi-date purchase bills & Stock Purchase expenses`);
 
   // --------------------------------------------------------------------------
   // TENANT A: OPERATING EXPENSES
@@ -372,24 +460,15 @@ async function main() {
         referenceId: sale3.id,
         createdAt: sale3.saleDate,
       },
-      {
+      ...createdPurchases.map((p) => ({
         tenantId: tenantA.id,
         entityType: EntityType.SUPPLIER,
-        entityId: supplier1.id,
-        amount: -14200.00, // Payable incurred
+        entityId: p.supplierId,
+        amount: p.totalAmount,
         referenceType: ReferenceType.PURCHASE,
-        referenceId: purchase1.id,
-        createdAt: purchase1.purchaseDate,
-      },
-      {
-        tenantId: tenantA.id,
-        entityType: EntityType.SUPPLIER,
-        entityId: supplier2.id,
-        amount: -9600.00,
-        referenceType: ReferenceType.PURCHASE,
-        referenceId: purchase2.id,
-        createdAt: purchase2.purchaseDate,
-      },
+        referenceId: p.id,
+        createdAt: p.purchaseDate,
+      })),
     ],
   });
   console.log('[Seed] Populated double-entry ledger transactions');

@@ -20,6 +20,20 @@ export function isValidAccountNumber(value: string): boolean {
  * Resolves the shop's UPI VPA from saved UPI ID, bank account + IFSC (NPCI format),
  * or falls back to a clean shopname@upi placeholder.
  */
+export function resolveVpaFromDetails(params: {
+  upiId?: string | null;
+  bankAccountNumber?: string | null;
+  bankIfscCode?: string | null;
+}): string | null {
+  if (params.upiId && params.upiId.trim()) {
+    return params.upiId.trim();
+  }
+  if (params.bankAccountNumber && params.bankIfscCode) {
+    return `${params.bankAccountNumber.trim()}@${params.bankIfscCode.trim().toUpperCase()}.ifsc.npci`;
+  }
+  return null;
+}
+
 export function resolveTenantUpiVpa(tenant?: Tenant | null): string {
   if (tenant?.upiId && tenant.upiId.trim()) {
     return tenant.upiId.trim();
